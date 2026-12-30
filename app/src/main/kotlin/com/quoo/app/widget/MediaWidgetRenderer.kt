@@ -132,6 +132,15 @@ object MediaWidgetRenderer {
   }
 
   /**
+   * Hook for [com.quoo.app.media.MediaNotificationListener]: the system (re)bound the listener
+   * after a process restart, freeze or access change, so refresh the media session repository and
+   * send a full update to every bound widget to refresh the launcher's cached base RemoteViews.
+   */
+  fun onNotificationListenerReconnected(context: Context) {
+    resync(context.applicationContext, forceFull = true, refreshRepository = true)
+  }
+
+  /**
    * Tracks whether one of our own activities is in the foreground. While our UI is visible the home
    * screen (and its widget) cannot be on screen, so full updates are safe and keep the launcher's
    * base RemoteViews current. When our UI goes to the background the home screen may be reappearing,
@@ -167,12 +176,14 @@ object MediaWidgetRenderer {
     ensureTicker(app)
   }
 
-  private fun syncLatestState() {
+  private fun syncLatestState(): Boolean {
     val latest = MediaSessionRepository.state.value
     if (latest != currentState) {
       currentState = latest
       stateReceivedAtMs = SystemClock.elapsedRealtime()
+      return true
     }
+    return false
   }
 
   private fun scheduleResync(app: Context, full: Boolean) {
@@ -340,11 +351,11 @@ object MediaWidgetRenderer {
           }
           ticks++
           if (ticks % CONTENT_RESYNC_TICKS == 0) {
-            // Self-heal: a launcher that was not showing/binding the widget can drop partial
-            // updates while the home screen is hidden. Re-apply full content in place every few
-            // seconds while playing, reusing the existing ticker (no extra wakeups).
-            syncLatestState()
-            renderAll(ctx, ids, full = false)
+            // Self-heal: re-query the players (throttled) so a missed media callback cannot leave
+            // the widget stale, then re-apply the content in place only when the state changed.
+            // Reuses the existing ticker (no extra wakeups).
+            MediaSessionRepository.refresh(ctx)
+            if (syncLatestState()) renderAll(ctx, ids, full = false)
             continue
           }
           val elapsed = (SystemClock.elapsedRealtime() - stateReceivedAtMs).coerceAtLeast(0L)
@@ -391,8 +402,8 @@ object MediaWidgetRenderer {
         if (shouldTickWidgetProgress(true, latest.hasSession, latest.isPlaying, latest.durationMs, true)) {
           return@launch
         }
-        syncLatestState()
-        renderAll(ctx, ids, full = false)
+        MediaSessionRepository.refresh(ctx)
+        if (syncLatestState()) renderAll(ctx, ids, full = false)
       }
     }
   }

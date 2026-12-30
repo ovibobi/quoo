@@ -19,6 +19,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -53,6 +54,7 @@ import kotlin.math.roundToInt
 object MediaSessionRepository {
   private const val TAG = "MediaSessionRepo"
   private const val ARTWORK_MAX_SIZE_PX = 192
+  internal const val MIN_REFRESH_INTERVAL_MS = 4_000L
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -61,6 +63,9 @@ object MediaSessionRepository {
   val state: StateFlow<NowPlayingState> = _state.asStateFlow()
 
   private var appContext: Context? = null
+  private var started = false
+  private var lastRefreshHadAccess = false
+  private val refreshThrottle = RefreshThrottle(MIN_REFRESH_INTERVAL_MS)
 
   // Everything below is guarded by `synchronized(this)`.
   private val trackedControllers = mutableListOf<TrackedController>()
@@ -92,18 +97,29 @@ object MediaSessionRepository {
     val app = context.applicationContext
     synchronized(this) {
       appContext = app
-      refreshLocked(app)
+      refreshLocked(app, force = !started)
+      started = true
     }
   }
 
   /** Re-reads notification access and the active sessions; call when returning to the app. */
   fun refresh(context: Context) {
-    ensureStarted(context)
+    val app = context.applicationContext
+    synchronized(this) {
+      appContext = app
+      refreshLocked(app, force = false)
+      started = true
+    }
   }
 
   /** Called by [MediaNotificationListener] once Android binds the listener service. */
   fun onListenerConnected(context: Context) {
-    ensureStarted(context)
+    val app = context.applicationContext
+    synchronized(this) {
+      appContext = app
+      refreshLocked(app, force = true)
+      started = true
+    }
   }
 
   /** Called by [MediaNotificationListener] when notification access is revoked. */
@@ -114,6 +130,16 @@ object MediaSessionRepository {
       unregisterSessionsListenerLocked(app)
       clearTrackingLocked()
       publishStateLocked(app)
+      refreshThrottle.reset()
+      lastRefreshHadAccess = false
+    }
+  }
+
+  /** Clears the refresh throttle so an instrumented test can trigger a deterministic refresh. */
+  internal fun resetRefreshThrottleForTest() {
+    synchronized(this) {
+      refreshThrottle.reset()
+      lastRefreshHadAccess = false
     }
   }
 
@@ -149,23 +175,32 @@ object MediaSessionRepository {
   private fun listenerComponent(app: Context): ComponentName =
     ComponentName(app, MediaNotificationListener::class.java)
 
-  private fun refreshLocked(app: Context) {
-    if (!hasNotificationAccess(app)) {
-      unregisterSessionsListenerLocked(app)
-      clearTrackingLocked()
-      publishStateLocked(app)
-      return
+  private fun refreshLocked(app: Context, force: Boolean) {
+    val hasAccess = hasNotificationAccess(app)
+    // Access being granted between two refreshes must not be swallowed by the throttle.
+    val forceRefresh = force || (hasAccess && !lastRefreshHadAccess)
+    if (!refreshThrottle.tryStart(SystemClock.elapsedRealtime(), forceRefresh)) return
+    lastRefreshHadAccess = hasAccess
+    try {
+      if (!hasAccess) {
+        unregisterSessionsListenerLocked(app)
+        clearTrackingLocked()
+        publishStateLocked(app)
+        return
+      }
+      registerSessionsListenerLocked(app)
+      val sessions = try {
+        app.getSystemService(MediaSessionManager::class.java)
+          ?.getActiveSessions(listenerComponent(app))
+          .orEmpty()
+      } catch (e: SecurityException) {
+        Log.w(TAG, "No access to active media sessions yet", e)
+        emptyList()
+      }
+      applyControllersLocked(app, sessions)
+    } finally {
+      refreshThrottle.finish()
     }
-    registerSessionsListenerLocked(app)
-    val sessions = try {
-      app.getSystemService(MediaSessionManager::class.java)
-        ?.getActiveSessions(listenerComponent(app))
-        .orEmpty()
-    } catch (e: SecurityException) {
-      Log.w(TAG, "No access to active media sessions yet", e)
-      emptyList()
-    }
-    applyControllersLocked(app, sessions)
   }
 
   private fun registerSessionsListenerLocked(app: Context) {
@@ -220,6 +255,7 @@ object MediaSessionRepository {
       val callback = ControllerCallback(
         tracked = tracked,
         onEvent = { mainHandler.post { onControllerEvent(it) } },
+        onAuxiliaryEvent = { mainHandler.post { onAuxiliaryControllerEvent(it) } },
         onDestroyed = { mainHandler.post { onControllerDestroyed(it) } },
       )
       tracked.callback = callback
@@ -234,6 +270,26 @@ object MediaSessionRepository {
     synchronized(this) {
       val app = appContext ?: return
       if (trackedControllers.none { it === tracked }) return
+      tracked.lastActiveAtMs = SystemClock.elapsedRealtime()
+      publishStateLocked(app)
+    }
+  }
+
+  /**
+   * Extras/session events can be frequent and often carry no relevant change. Only bump recency
+   * and republish when the playback state changed (or, for the selected session, the metadata key
+   * changed) so a burst of no-op session events does not re-read artwork and repaint widgets.
+   */
+  private fun onAuxiliaryControllerEvent(tracked: TrackedController) {
+    synchronized(this) {
+      val app = appContext ?: return
+      if (trackedControllers.none { it === tracked }) return
+      val controller = tracked.controller
+      val playbackChanged = controller.playbackState?.state != tracked.lastKnownPlaybackStateCode
+      val selected = selectedController === controller
+      val key = if (selected) mediaMetadataKey(controller.metadata) else null
+      val metadataChanged = selected && key != tracked.lastKnownMetadataKey
+      if (!playbackChanged && !metadataChanged) return
       tracked.lastActiveAtMs = SystemClock.elapsedRealtime()
       publishStateLocked(app)
     }
@@ -264,6 +320,8 @@ object MediaSessionRepository {
     val snapshots = trackedControllers.map { tracked ->
       val playbackState = tracked.controller.playbackState
       val metadata = if (playbackState == null) tracked.controller.metadata else null
+      tracked.lastKnownPlaybackStateCode = playbackState?.state
+      if (metadata != null) tracked.lastKnownMetadataKey = mediaMetadataKey(metadata)
       ControllerSnapshot(tracked, playbackState, metadata)
     }
     val candidates = snapshots.map { snapshot ->
@@ -284,6 +342,7 @@ object MediaSessionRepository {
     val controller = selectedSnapshot.tracked.controller
     val playbackState = selectedSnapshot.playbackState
     val metadata = if (playbackState == null) selectedSnapshot.metadata else controller.metadata
+    selectedSnapshot.tracked.lastKnownMetadataKey = mediaMetadataKey(metadata)
     val now = SystemClock.elapsedRealtime()
 
     if (selectedController !== controller) {
@@ -676,6 +735,8 @@ object MediaSessionRepository {
   private class TrackedController(val controller: MediaController) {
     lateinit var callback: MediaController.Callback
     var lastActiveAtMs: Long = SystemClock.elapsedRealtime()
+    var lastKnownPlaybackStateCode: Int? = null
+    var lastKnownMetadataKey: String? = null
   }
 
   private class ControllerSnapshot(
@@ -687,13 +748,60 @@ object MediaSessionRepository {
   private class ControllerCallback(
     private val tracked: TrackedController,
     private val onEvent: (TrackedController) -> Unit,
+    private val onAuxiliaryEvent: (TrackedController) -> Unit,
     private val onDestroyed: (TrackedController) -> Unit,
   ) : MediaController.Callback() {
     override fun onPlaybackStateChanged(state: PlaybackState?) = onEvent(tracked)
 
     override fun onMetadataChanged(metadata: MediaMetadata?) = onEvent(tracked)
 
+    override fun onExtrasChanged(extras: Bundle?) = onAuxiliaryEvent(tracked)
+
+    override fun onSessionEvent(event: String, extras: Bundle?) = onAuxiliaryEvent(tracked)
+
     override fun onSessionDestroyed() = onDestroyed(tracked)
+  }
+}
+
+private fun mediaMetadataKey(metadata: MediaMetadata?): String? {
+  if (metadata == null) return null
+  return buildString {
+    append(metadata.getString(MediaMetadata.METADATA_KEY_TITLE)).append('\u0000')
+    append(metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)).append('\u0000')
+    append(metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)).append('\u0000')
+    append(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)).append('\u0000')
+    append(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)).append('\u0000')
+    append(metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)).append('\u0000')
+    append(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)).append('\u0000')
+    append(metadata.getLong(MediaMetadata.METADATA_KEY_DURATION))
+  }
+}
+
+/**
+ * Gate for binder-backed session refreshes: skips while a refresh is in flight and enforces a
+ * minimum interval between starts so timers and notification callbacks cannot spam the system.
+ * Time is passed in so the policy stays unit-testable without Android clock dependencies.
+ */
+internal class RefreshThrottle(private val minIntervalMs: Long) {
+  private var lastStartedAtMs: Long? = null
+  private var inFlight = false
+
+  fun tryStart(nowElapsedMs: Long, force: Boolean = false): Boolean {
+    if (inFlight) return false
+    val last = lastStartedAtMs
+    if (!force && last != null && nowElapsedMs - last < minIntervalMs) return false
+    inFlight = true
+    lastStartedAtMs = nowElapsedMs
+    return true
+  }
+
+  fun finish() {
+    inFlight = false
+  }
+
+  fun reset() {
+    lastStartedAtMs = null
+    inFlight = false
   }
 }
 

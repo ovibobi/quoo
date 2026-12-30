@@ -23,7 +23,7 @@ because Quoo declares the notification-listener service it uses to read media se
 Ultra running Android 17 / HyperOS 4.0.4; labels and menu paths vary by Android version and OEM
 (for example some builds expose an additional **Enhanced fraud protection** toggle under
 **Settings → Security & privacy → Google Play Protect**). The screenshots show Quoo v1.4.0 with
-the current Coral Q icon and `quoo-v1.4.0.apk`; the current release is v1.4.1 and installs the same
+the current Coral Q icon and `quoo-v1.4.0.apk`; the current release is v1.4.2 and installs the same
 way as `quoo-<version>.apk`.
 
 1. **Open the downloaded APK** in Files / Downloads and tap `quoo-<version>.apk`.

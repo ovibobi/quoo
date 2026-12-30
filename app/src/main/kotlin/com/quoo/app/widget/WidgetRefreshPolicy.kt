@@ -36,16 +36,16 @@ internal fun widgetUpdateMode(screenInteractive: Boolean, appInForeground: Boole
 
 /**
  * Maps a broadcast action to the resync it should trigger, or null when the action is unrelated.
- * Screen-off is invisible so it uses a full resync; wake/unlock/home-press resync in place so a
- * visible home screen never blinks.
+ * Screen-off, unlock and home-press use a full resync so the launcher's cached base RemoteViews are
+ * refreshed at low-flicker moments; screen-on resyncs in place.
  */
 internal fun widgetResyncModeForAction(action: String?): WidgetResyncMode? = when (action) {
-  Intent.ACTION_SCREEN_ON,
+  Intent.ACTION_SCREEN_ON -> WidgetResyncMode.PARTIAL
+
+  Intent.ACTION_SCREEN_OFF,
   Intent.ACTION_USER_PRESENT,
   ACTION_HOME_PRESSED,
-  -> WidgetResyncMode.PARTIAL
-
-  Intent.ACTION_SCREEN_OFF -> WidgetResyncMode.FULL
+  -> WidgetResyncMode.FULL
   else -> null
 }
 

@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.quoo.app.R
 import com.quoo.app.appearance.AppearancePalette
 import com.quoo.app.appearance.WidgetAppearance
@@ -68,6 +72,7 @@ import com.quoo.app.media.NowPlayingState
 import com.quoo.app.media.formatClockTime
 import com.quoo.app.media.livePositionMs
 import com.quoo.app.media.progressFraction
+import com.quoo.app.system.BatteryOptimizationGuidance
 import com.quoo.app.ui.theme.MediaWidgetTheme
 import com.quoo.app.ui.widget.MediaWidgetCard
 import com.quoo.app.ui.widget.WidgetCardActions
@@ -91,6 +96,19 @@ fun MediaWidgetHomeScreen(
 ) {
   val context = LocalContext.current
   var showPinHelp by remember { mutableStateOf(false) }
+  var showBatteryBanner by remember {
+    mutableStateOf(BatteryOptimizationGuidance.shouldShowBanner(context))
+  }
+  val lifecycleOwner = context as? LifecycleOwner
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        showBatteryBanner = BatteryOptimizationGuidance.shouldShowBanner(context)
+      }
+    }
+    lifecycleOwner?.lifecycle?.addObserver(observer)
+    onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+  }
   val addedMessage = stringResource(R.string.home_add_widget_added)
   val onAddWidget: () -> Unit = {
     if (!WidgetPin.isSupported(context)) {
@@ -150,6 +168,17 @@ fun MediaWidgetHomeScreen(
         enabled = mediaState.listenerEnabled,
         onManageAccess = { openNotificationAccessSettings(context) },
       )
+      if (showBatteryBanner) {
+        BatteryOptimizationBanner(
+          onOpenSettings = {
+            BatteryOptimizationGuidance.openBatterySettings(context)
+          },
+          onDismiss = {
+            BatteryOptimizationGuidance.markBannerDismissed(context)
+            showBatteryBanner = false
+          },
+        )
+      }
       AddWidgetCard(
         onAddWidget = onAddWidget,
       )
@@ -427,6 +456,63 @@ private fun AddWidgetCard(onAddWidget: () -> Unit) {
           .testTag("home_add_widget_button"),
       ) {
         Text(stringResource(R.string.home_add_widget_button))
+      }
+    }
+  }
+}
+
+@Composable
+private fun BatteryOptimizationBanner(
+  onOpenSettings: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Card(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("home_battery_banner"),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+  ) {
+    Column(
+      modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 4.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(
+          modifier = Modifier
+            .size(8.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFF4C98C)),
+        )
+        Text(
+          text = stringResource(R.string.home_battery_banner_title),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+        )
+        TextButton(
+          onClick = onDismiss,
+          modifier = Modifier.testTag("home_battery_banner_dismiss"),
+        ) {
+          Text(stringResource(R.string.home_battery_banner_dismiss))
+        }
+      }
+      Text(
+        text = stringResource(R.string.home_battery_banner_body),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 18.dp, end = 9.dp),
+      )
+      TextButton(
+        onClick = onOpenSettings,
+        modifier = Modifier
+          .padding(start = 10.dp)
+          .testTag("home_battery_banner_open"),
+      ) {
+        Text(stringResource(R.string.home_battery_banner_open))
       }
     }
   }

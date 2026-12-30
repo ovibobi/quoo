@@ -79,15 +79,15 @@ class WidgetRefreshPolicyTest {
   }
 
   @Test
-  fun wakeUnlockAndHomePressTriggerPartialResync() {
+  fun screenOnTriggersPartialResync() {
     assertEquals(WidgetResyncMode.PARTIAL, widgetResyncModeForAction(Intent.ACTION_SCREEN_ON))
-    assertEquals(WidgetResyncMode.PARTIAL, widgetResyncModeForAction(Intent.ACTION_USER_PRESENT))
-    assertEquals(WidgetResyncMode.PARTIAL, widgetResyncModeForAction(ACTION_HOME_PRESSED))
   }
 
   @Test
-  fun screenOffTriggersFullResync() {
+  fun screenOffUnlockAndHomePressTriggerFullResync() {
     assertEquals(WidgetResyncMode.FULL, widgetResyncModeForAction(Intent.ACTION_SCREEN_OFF))
+    assertEquals(WidgetResyncMode.FULL, widgetResyncModeForAction(Intent.ACTION_USER_PRESENT))
+    assertEquals(WidgetResyncMode.FULL, widgetResyncModeForAction(ACTION_HOME_PRESSED))
   }
 
   @Test

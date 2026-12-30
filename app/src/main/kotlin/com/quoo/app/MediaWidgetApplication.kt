@@ -74,6 +74,9 @@ class MediaWidgetApplication : Application() {
     registerActivityLifecycleCallbacks(activityLifecycleCallbacks)
     MediaSessionRepository.ensureStarted(this)
     MediaWidgetRenderer.start(this)
+    // Process start: refresh the session tracking (done above) and send a full update so the
+    // launcher's cached base RemoteViews match the current state after a HyperOS freeze/kill.
+    MediaWidgetRenderer.resync(this, forceFull = true, refreshRepository = false)
     ContextCompat.registerReceiver(
       this,
       configurationChangedReceiver,
@@ -85,8 +88,9 @@ class MediaWidgetApplication : Application() {
     )
     // Screen/wake/home transitions are not delivered to manifest receivers on API 26+, so they are
     // watched while the process is alive (the bound MediaNotificationListener normally keeps it
-    // up). Each trigger re-syncs the current media state to bound widgets; screen-off uses a full
-    // update because nothing is visible, while wake/unlock/home-press update in place.
+    // up). Each trigger re-syncs the current media state to bound widgets; screen-off, unlock and
+    // home-press use a full update (refreshing the launcher's cached base RemoteViews), while
+    // screen-on updates in place.
     val resyncFilter = IntentFilter().apply {
       addAction(Intent.ACTION_SCREEN_ON)
       addAction(Intent.ACTION_SCREEN_OFF)

@@ -30,7 +30,9 @@ class MediaWidgetReceiver : AppWidgetProvider() {
     newOptions: Bundle?,
   ) {
     // The layout adapts to the new size on its own; re-render the content for the current state.
-    MediaSessionRepository.ensureStarted(context)
+    // The launcher may have rebound/re-inflated the widget, so refresh the session (throttled) and
+    // send a full update to refresh its cached base RemoteViews.
+    MediaSessionRepository.refresh(context)
     MediaWidgetRenderer.start(context)
     MediaWidgetRenderer.updateWidget(context, appWidgetId)
   }
@@ -38,7 +40,7 @@ class MediaWidgetReceiver : AppWidgetProvider() {
   override fun onEnabled(context: Context) {
     super.onEnabled(context)
     MediaSessionRepository.ensureStarted(context)
-    MediaWidgetRenderer.start(context)
+    MediaWidgetRenderer.resync(context, forceFull = true, refreshRepository = false)
   }
 
   override fun onDeleted(context: Context, appWidgetIds: IntArray) {
