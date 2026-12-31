@@ -5,6 +5,12 @@ changes you can see in a release; technical details stay in the commit history a
 requests, and each GitHub Release includes the APK, checksum and download verification
 details below its "What's new" section.
 
+## [v1.4.2] - 2026-12-30
+
+- **Widget keeps up on HyperOS and after sleep:** the widget now re-checks the current player when you unlock your phone, return to the home screen, restart the app, or reconnect notification access, so it no longer stays stuck on an old song or play state.
+- **More reliable updates while the screen is on:** playback is re-checked on a gentle schedule, and media notifications help keep the widget in sync even when a player does not announce a change.
+- **Background help tip:** a one-time banner on the app home screen explains how to set Battery saver to No restrictions and turn on Autostart on HyperOS, with a shortcut to Battery settings.
+
 ## [v1.4.1] - 2026-12-23
 
 - **Fresh new look:** Quoo has a brand-new launcher icon — a coral Q with a play button inside, on a white background, plus a matching themed-icon layer for Android themed icons. Legacy launcher icons and the store listing icon match too.

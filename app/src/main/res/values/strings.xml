@@ -96,4 +96,10 @@
     <string name="home_appearance_title">Appearance</string>
     <string name="home_appearance_default_summary">Default: %1$s</string>
     <string name="home_appearance_note">Changes here are saved as your default &#8212; new widgets start with this look. Existing widgets keep their own look (long-press &#8594; Edit).</string>
+
+    <!-- Battery / autostart guidance (HyperOS) -->
+    <string name="home_battery_banner_title">Keep Quoo running in the background</string>
+    <string name="home_battery_banner_body">On HyperOS, set Battery saver to No restrictions for Quoo and turn on Autostart so the widget keeps updating.</string>
+    <string name="home_battery_banner_open">Battery settings</string>
+    <string name="home_battery_banner_dismiss">Dismiss</string>
 </resources>

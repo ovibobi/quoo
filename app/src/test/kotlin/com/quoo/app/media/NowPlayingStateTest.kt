@@ -98,4 +98,14 @@ class NowPlayingStateTest {
     )
     assertEquals(0, pickActiveSessionIndex(candidates))
   }
+
+  @Test
+  fun pickActiveSessionIndex_switchesFromLingeringPausedToNewPlayingAfterRefresh() {
+    val candidates = listOf(
+      SessionCandidate(isPlaying = false, hasMediaInfo = true, lastActiveAtMs = 5_000L),
+      SessionCandidate(isPlaying = false, hasMediaInfo = true, lastActiveAtMs = 1_000L),
+      SessionCandidate(isPlaying = true, hasMediaInfo = true, lastActiveAtMs = 100L),
+    )
+    assertEquals(2, pickActiveSessionIndex(candidates))
+  }
 }

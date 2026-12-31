@@ -44,7 +44,7 @@ class MediaSessionRepositoryTest {
       "Notification access could not be granted from the test shell; skipping",
       waitUntil(5_000) { MediaSessionRepository.hasNotificationAccess(context) },
     )
-    MediaSessionRepository.refresh(context)
+    refreshNow()
   }
 
   @After
@@ -95,7 +95,7 @@ class MediaSessionRepositoryTest {
       mediaSession.isActive = true
     }
     instrumentation.waitForIdleSync()
-    MediaSessionRepository.refresh(context)
+    refreshNow()
 
     assertTrue(
       "Repository did not pick up the test session",
@@ -152,7 +152,7 @@ class MediaSessionRepositoryTest {
       mediaSession.isActive = true
     }
     instrumentation.waitForIdleSync()
-    MediaSessionRepository.refresh(context)
+    refreshNow()
 
     assertTrue(
       "Initial artwork was not mirrored",
@@ -213,7 +213,7 @@ class MediaSessionRepositoryTest {
       mediaSession.isActive = true
     }
     instrumentation.waitForIdleSync()
-    MediaSessionRepository.refresh(context)
+    refreshNow()
 
     assertTrue(
       "App badge bitmap was not generated",
@@ -263,5 +263,10 @@ class MediaSessionRepositoryTest {
       SystemClock.sleep(50)
     }
     return condition()
+  }
+
+  private fun refreshNow() {
+    MediaSessionRepository.resetRefreshThrottleForTest()
+    MediaSessionRepository.refresh(context)
   }
 }

@@ -1,0 +1,5 @@
+Quoo 1.4.2
+
+- More reliable widget updates on HyperOS, after unlocking, returning home or restarting the phone, so the current song and play/pause state no longer get stuck.
+- Playback checks keep running while the screen is on, and media notifications help keep the widget in sync.
+- New one-time tip on the app home screen explains the HyperOS battery/autostart settings that help Quoo keep running.
