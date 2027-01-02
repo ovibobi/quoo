@@ -1,11 +1,18 @@
 package com.quoo.app.ui.home
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -31,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,6 +62,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -73,6 +83,9 @@ import com.quoo.app.media.formatClockTime
 import com.quoo.app.media.livePositionMs
 import com.quoo.app.media.progressFraction
 import com.quoo.app.system.BatteryOptimizationGuidance
+import com.quoo.app.system.KeepAlivePolicy
+import com.quoo.app.system.KeepAlivePreferences
+import com.quoo.app.system.KeepAliveService
 import com.quoo.app.ui.theme.MediaWidgetTheme
 import com.quoo.app.ui.widget.MediaWidgetCard
 import com.quoo.app.ui.widget.WidgetCardActions
@@ -99,15 +112,46 @@ fun MediaWidgetHomeScreen(
   var showBatteryBanner by remember {
     mutableStateOf(BatteryOptimizationGuidance.shouldShowBanner(context))
   }
+  var keepAliveEnabled by remember { mutableStateOf(KeepAlivePreferences.isEnabled(context)) }
+  var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestPermission(),
+  ) {
+    notificationsGranted = hasNotificationPermission(context)
+    // An FGS notification posted while permission was denied is dropped; re-post it now that
+    // POST_NOTIFICATIONS is granted.
+    if (notificationsGranted && KeepAlivePreferences.isEnabled(context)) {
+      KeepAliveService.startIfEnabled(context)
+    }
+  }
   val lifecycleOwner = context as? LifecycleOwner
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         showBatteryBanner = BatteryOptimizationGuidance.shouldShowBanner(context)
+        keepAliveEnabled = KeepAlivePreferences.isEnabled(context)
+        val grantedNow = hasNotificationPermission(context)
+        if (grantedNow && !notificationsGranted && keepAliveEnabled) {
+          KeepAliveService.startIfEnabled(context)
+        }
+        notificationsGranted = grantedNow
       }
     }
     lifecycleOwner?.lifecycle?.addObserver(observer)
     onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+  }
+  LaunchedEffect(keepAliveEnabled, notificationsGranted) {
+    if (KeepAlivePolicy.shouldAutoPromptNotifications(
+        apiLevel = Build.VERSION.SDK_INT,
+        enabled = keepAliveEnabled,
+        granted = notificationsGranted,
+        alreadyPrompted = KeepAlivePreferences.wasNotificationPromptShown(context),
+      )
+    ) {
+      // Persist before launching so rotations and returning from Appearance don't re-prompt.
+      KeepAlivePreferences.markNotificationPromptShown(context)
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
   }
   val addedMessage = stringResource(R.string.home_add_widget_added)
   val onAddWidget: () -> Unit = {
@@ -167,6 +211,32 @@ fun MediaWidgetHomeScreen(
       NotificationAccessRow(
         enabled = mediaState.listenerEnabled,
         onManageAccess = { openNotificationAccessSettings(context) },
+      )
+      KeepAliveSettingCard(
+        enabled = keepAliveEnabled,
+        needsNotificationPermission = keepAliveEnabled && !notificationsGranted,
+        onToggle = { checked ->
+          keepAliveEnabled = checked
+          KeepAliveService.setEnabled(context, checked)
+        },
+        onAllowNotifications = {
+          when (KeepAlivePolicy.notificationPermissionAction(
+            apiLevel = Build.VERSION.SDK_INT,
+            enabled = true,
+            granted = notificationsGranted,
+            alreadyPrompted = KeepAlivePreferences.wasNotificationPromptShown(context),
+            shouldShowRationale = shouldShowNotificationRationale(context),
+          )) {
+            KeepAlivePolicy.NotificationPermissionAction.REQUEST -> {
+              KeepAlivePreferences.markNotificationPromptShown(context)
+              notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            KeepAlivePolicy.NotificationPermissionAction.OPEN_SETTINGS ->
+              openNotificationSettings(context)
+            KeepAlivePolicy.NotificationPermissionAction.NONE ->
+              notificationsGranted = hasNotificationPermission(context)
+          }
+        },
       )
       if (showBatteryBanner) {
         BatteryOptimizationBanner(
@@ -429,6 +499,64 @@ private fun NotificationAccessRow(enabled: Boolean, onManageAccess: () -> Unit) 
 }
 
 @Composable
+private fun KeepAliveSettingCard(
+  enabled: Boolean,
+  needsNotificationPermission: Boolean,
+  onToggle: (Boolean) -> Unit,
+  onAllowNotifications: () -> Unit,
+) {
+  val title = stringResource(R.string.keep_alive_title)
+  Card(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("home_keep_alive_card"),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+        )
+        Text(
+          text = stringResource(R.string.keep_alive_description),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (needsNotificationPermission) {
+          Text(
+            text = stringResource(R.string.keep_alive_permission_needed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+          )
+          TextButton(
+            onClick = onAllowNotifications,
+            modifier = Modifier.testTag("home_keep_alive_allow_notifications"),
+          ) {
+            Text(stringResource(R.string.keep_alive_allow_notifications))
+          }
+        }
+      }
+      Switch(
+        checked = enabled,
+        onCheckedChange = onToggle,
+        modifier = Modifier
+          .testTag("home_keep_alive_switch")
+          .semantics { contentDescription = title },
+      )
+    }
+  }
+}
+
+@Composable
 private fun AddWidgetCard(onAddWidget: () -> Unit) {
   Card(
     modifier = Modifier
@@ -525,6 +653,40 @@ private fun StepText(text: String) {
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
   )
+}
+
+private fun hasNotificationPermission(context: Context): Boolean =
+  KeepAliveService.isNotificationPermissionGranted(context)
+
+private fun shouldShowNotificationRationale(context: Context): Boolean {
+  val activity = context.findActivity() ?: return false
+  return ActivityCompat.shouldShowRequestPermissionRationale(
+    activity,
+    Manifest.permission.POST_NOTIFICATIONS,
+  )
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+  is Activity -> this
+  is ContextWrapper -> baseContext.findActivity()
+  else -> null
+}
+
+private fun openNotificationSettings(context: Context) {
+  val notificationSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  if (runCatching { context.startActivity(notificationSettings) }.isSuccess) return
+  val details = Intent(
+    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+    Uri.parse("package:" + context.packageName),
+  ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  runCatching { context.startActivity(details) }
+    .onFailure {
+      runCatching {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      }
+    }
 }
 
 private fun openNotificationAccessSettings(context: Context) {

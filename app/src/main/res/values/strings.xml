@@ -102,4 +102,14 @@
     <string name="home_battery_banner_body">On HyperOS, set Battery saver to No restrictions for Quoo and turn on Autostart so the widget keeps updating.</string>
     <string name="home_battery_banner_open">Battery settings</string>
     <string name="home_battery_banner_dismiss">Dismiss</string>
+
+    <!-- Optional keep-alive foreground service -->
+    <string name="keep_alive_title">Keep widget updated in background</string>
+    <string name="keep_alive_description">Runs a silent ongoing notification so Android keeps Quoo awake and your widget refreshed. Off falls back to best-effort refresh with no notification.</string>
+    <string name="keep_alive_permission_needed">Notification permission is off, so the ongoing notification may not be visible.</string>
+    <string name="keep_alive_allow_notifications">Allow notifications</string>
+    <string name="keep_alive_channel_name">Widget keep-alive</string>
+    <string name="keep_alive_channel_description">Keeps Quoo running so the home-screen widget stays updated.</string>
+    <string name="keep_alive_notification_title">Widget keep-alive active</string>
+    <string name="keep_alive_notification_text">Quoo keeps your widget updated. Tap to open.</string>
 </resources>
