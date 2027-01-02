@@ -1,0 +1,4 @@
+Quoo 1.4.3
+
+- New "Keep widget updated in background" setting (on by default) keeps Quoo quietly running with a silent notification so the widget keeps updating after the screen turns off. It can be turned off at any time.
+- The ongoing notification now shows Quoo's own Q-with-play icon in the status bar, plus the full-colour Quoo icon when expanded.
