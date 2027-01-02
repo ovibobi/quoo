@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import androidx.core.content.ContextCompat
 import com.quoo.app.media.MediaSessionRepository
+import com.quoo.app.system.KeepAliveService
 import com.quoo.app.widget.MediaWidgetRenderer
 import com.quoo.app.widget.ACTION_HOME_PRESSED
 import com.quoo.app.widget.WidgetResyncMode
@@ -51,6 +52,9 @@ class MediaWidgetApplication : Application() {
       startedActivities++
       if (startedActivities == 1) {
         MediaWidgetRenderer.onAppForegroundChanged(this@MediaWidgetApplication, true)
+        // Foreground start is always allowed; picks up the keep-alive service if a background
+        // start was rejected or the service was stopped.
+        KeepAliveService.startIfEnabled(this@MediaWidgetApplication)
       }
     }
 
@@ -74,6 +78,8 @@ class MediaWidgetApplication : Application() {
     registerActivityLifecycleCallbacks(activityLifecycleCallbacks)
     MediaSessionRepository.ensureStarted(this)
     MediaWidgetRenderer.start(this)
+    // Process start: bring up the optional keep-alive foreground service when enabled.
+    KeepAliveService.startIfEnabled(this)
     // Process start: refresh the session tracking (done above) and send a full update so the
     // launcher's cached base RemoteViews match the current state after a HyperOS freeze/kill.
     MediaWidgetRenderer.resync(this, forceFull = true, refreshRepository = false)

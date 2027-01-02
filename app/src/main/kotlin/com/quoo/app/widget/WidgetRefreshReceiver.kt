@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.quoo.app.media.MediaSessionRepository
+import com.quoo.app.system.KeepAliveService
 
 /**
  * Process entry point after a reboot or app update: refresh the active media sessions (throttled)
@@ -19,6 +20,8 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         MediaSessionRepository.refresh(app)
         MediaWidgetRenderer.resync(app, forceFull = true, refreshRepository = false)
+        // BOOT_COMPLETED / MY_PACKAGE_REPLACED are allowed background FGS-start exemptions.
+        KeepAliveService.startIfEnabled(app)
       }
     }
   }
