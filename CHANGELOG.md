@@ -5,6 +5,11 @@ changes you can see in a release; technical details stay in the commit history a
 requests, and each GitHub Release includes the APK, checksum and download verification
 details below its "What's new" section.
 
+## [v1.4.3] - 2027-01-02
+
+- **Keeps the widget updated in the background:** a new setting (on by default) keeps Quoo quietly running with a silent ongoing notification, so the widget keeps updating after the screen turns off or when your phone would otherwise pause the app. You can turn it off at any time; with it off, Quoo still updates on a best-effort basis.
+- **Quoo's own icon in the notification:** the ongoing notification now shows Quoo's Q-with-play mark in the status bar, and the full-colour Quoo icon when you expand it.
+
 ## [v1.4.2] - 2026-12-30
 
 - **Widget keeps up on HyperOS and after sleep:** the widget now re-checks the current player when you unlock your phone, return to the home screen, restart the app, or reconnect notification access, so it no longer stays stuck on an old song or play state.
